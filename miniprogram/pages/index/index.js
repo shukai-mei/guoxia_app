@@ -5,11 +5,12 @@ Page({
     webviewSrc: BASE_URL
   },
 
-  onLoad() {
+  onLoad(options) {
     wx.login({
       success: (res) => {
         if (res.code) {
-          this.setData({ webviewSrc: `${BASE_URL}?wxcode=${res.code}` })
+          const extra = options && options.query ? `&${options.query}` : ''
+          this.setData({ webviewSrc: `${BASE_URL}?wxcode=${res.code}${extra}` })
         }
       }
     })
