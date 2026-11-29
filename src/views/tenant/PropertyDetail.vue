@@ -320,7 +320,7 @@ onMounted(async () => {
             <div class="detail-tags">
               <span class="spec-tag">{{ property.layout }}</span>
               <span class="spec-tag">{{ property.area }}㎡</span>
-              <span class="spec-tag spec-tag--price">{{ property.rent }}元起/月</span>
+              <span class="spec-tag spec-tag--price">¥{{ property.rent }}<span class="price-yuan">元</span><span class="price-qi">起</span><span class="price-month">/月</span></span>
             </div>
             <div v-if="building" class="visit-row">
               <span class="lab">看房方式</span>
@@ -350,7 +350,7 @@ onMounted(async () => {
                   梯户比：{{ building.elevatorRatio }}
                 </div>
                 <div class="building-attr">
-                  电梯：{{ building.hasElevator ? '有' : '无' }}
+                  电梯：{{ building.hasElevator ? '已开放' : '暂未开放' }}
                 </div>
                 <div v-if="building.deliveryFacilities" class="building-attr">
                   快递与生活配套：{{ building.deliveryFacilities }}
@@ -660,6 +660,20 @@ onMounted(async () => {
   background: var(--brand-light);
   border-color: transparent;
   font-weight: 500;
+}
+
+.price-yuan {
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.price-qi {
+  font-size: 8px;
+  font-weight: 400;
+}
+
+.price-month {
+  font-size: 10px;
 }
 
 .visit-row {

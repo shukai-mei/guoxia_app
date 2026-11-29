@@ -264,8 +264,7 @@ function openDetail(property: Property) {
                     <div class="property-meta">{{ property.layout }} · {{ property.area }}㎡</div>
                   </div>
                   <div class="property-rent">
-                    <span class="rent-value">{{ property.rent }}元起</span>
-                    <span class="rent-unit">/月</span>
+                    <span class="rent-value">¥{{ property.rent }}</span><span class="rent-yuan">元</span><span class="rent-qi">起</span><span class="rent-month">/月</span>
                   </div>
                 </div>
               </div>
@@ -487,19 +486,24 @@ function openDetail(property: Property) {
 
 .property-rent {
   margin-top: 6px;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--brand);
 }
 
-.rent-value {
-  font-size: 15px;
-  font-weight: 600;
+.rent-yuan {
+  font-size: 14px;
 }
 
-.rent-unit {
-  font-size: 11px;
+.rent-qi {
+  font-size: 8px;
   font-weight: 400;
   color: var(--muted);
-  margin-left: 2px;
+  margin: 0 2px;
+}
+
+.rent-month {
+  font-size: 14px;
 }
 
 .list-foot {
