@@ -25,6 +25,11 @@ const router = createRouter({
       component: () => import('../views/tenant/MyAppointments.vue')
     },
     {
+      path: '/go/appointments',
+      name: 'tenant-go-appointments',
+      component: () => import('../views/tenant/GoAppointments.vue')
+    },
+    {
       path: '/consultation',
       name: 'tenant-consultation',
       component: () => import('../views/tenant/Consultation.vue')
