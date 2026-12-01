@@ -1,15 +1,19 @@
 import { http } from './http'
 import type {
   AdminPropertyQuery,
+  AiChatSwitch,
   Appointment,
   AppointmentInput,
   Building,
   BuildingInput,
+  ChatHistory,
+  ChatMessage,
   DailyPassword,
   DailyPasswordInput,
   FaqListView,
   Housekeeper,
   HousekeeperInput,
+  KbDoc,
   MyAppointment,
   PageResult,
   Property,
@@ -198,4 +202,44 @@ export function adminGetViewingRules(): Promise<ViewingRulesView> {
 
 export function adminUpdateViewingRules(input: ViewingRulesView): Promise<ViewingRulesView> {
   return http.put('/admin/api/config/viewing-rules', input).then((r) => r.data as ViewingRulesView)
+}
+
+export function getAiChatSwitch(): Promise<AiChatSwitch> {
+  return http.get('/api/config/ai-chat').then((r) => r.data as AiChatSwitch)
+}
+
+export function getChatHistory(sessionId: string): Promise<ChatHistory> {
+  return http.get(`/api/ai/chat/${sessionId}/history`).then((r) => {
+    const raw = r.data as {
+      session_id: string
+      rounds: number
+      updated_at: string | null
+      messages: ChatMessage[]
+    }
+    return {
+      sessionId: raw.session_id,
+      rounds: raw.rounds,
+      updatedAt: raw.updated_at,
+      messages: raw.messages
+    }
+  })
+}
+
+export function clearChatSession(sessionId: string): Promise<void> {
+  return http.delete(`/api/ai/chat/${sessionId}`).then(() => undefined)
+}
+
+export function adminGetKbDocs(): Promise<KbDoc[]> {
+  return http.get('/admin/api/kb/docs').then((r) => r.data as KbDoc[])
+}
+
+export function adminSaveKbDoc(
+  docId: string,
+  input: { title: string; content: string }
+): Promise<KbDoc> {
+  return http.put(`/admin/api/kb/docs/${docId}`, input).then((r) => r.data as KbDoc)
+}
+
+export function adminDeleteKbDoc(docId: string): Promise<void> {
+  return http.delete(`/admin/api/kb/docs/${docId}`).then(() => undefined)
 }

@@ -4,17 +4,23 @@ import { http } from '../http'
 import {
   adminCreateBuilding,
   adminDeleteBuilding,
+  adminDeleteKbDoc,
+  adminGetKbDocs,
   adminGetProperty,
   adminListAppointments,
   adminListBuildings,
   adminListProperties,
+  adminSaveKbDoc,
   adminUpdateBuilding,
   batchUpdatePropertyStatus,
+  clearChatSession,
   confirmAppointment,
   createHousekeeper,
   createProperty,
   deleteHousekeeper,
   exchangeWechatSession,
+  getAiChatSwitch,
+  getChatHistory,
   getDailyPassword,
   getMyAppointments,
   getProperty,
@@ -486,5 +492,67 @@ describe('admin housekeeper api', () => {
       code: 400,
       message: '该管家已关联楼栋，需先解除楼栋关联'
     })
+  })
+})
+
+describe('ai chat api', () => {
+  it('getAiChatSwitch GET /api/config/ai-chat', async () => {
+    mock.onGet('/api/config/ai-chat').reply(...ok({ enabled: true }))
+    const result = await getAiChatSwitch()
+    expect(result).toEqual({ enabled: true })
+    expect(mock.history.get.some((r) => r.url === '/api/config/ai-chat')).toBe(true)
+  })
+
+  it('getChatHistory GET /api/ai/chat/{id}/history maps snake_case fields', async () => {
+    mock.onGet('/api/ai/chat/session-1/history').reply(200, {
+      session_id: 'session-1',
+      rounds: 2,
+      updated_at: '2026-12-01T10:00:00',
+      messages: [
+        { role: 'user', content: '两室一厅多少钱' },
+        { role: 'assistant', content: '当前有两套两室一厅在租' }
+      ]
+    })
+    const history = await getChatHistory('session-1')
+    expect(history).toEqual({
+      sessionId: 'session-1',
+      rounds: 2,
+      updatedAt: '2026-12-01T10:00:00',
+      messages: [
+        { role: 'user', content: '两室一厅多少钱' },
+        { role: 'assistant', content: '当前有两套两室一厅在租' }
+      ]
+    })
+  })
+
+  it('getChatHistory rejects with ApiError code 404 on missing session', async () => {
+    mock.onGet('/api/ai/chat/ghost/history').reply(404, { detail: '会话不存在' })
+    await expect(getChatHistory('ghost')).rejects.toMatchObject({ code: 404 })
+  })
+
+  it('clearChatSession DELETE /api/ai/chat/{id}', async () => {
+    mock.onDelete('/api/ai/chat/session-1').reply(204)
+    await clearChatSession('session-1')
+    expect(mock.history.delete.some((r) => r.url === '/api/ai/chat/session-1')).toBe(true)
+  })
+
+  it('adminGetKbDocs GET /admin/api/kb/docs', async () => {
+    mock.onGet('/admin/api/kb/docs').reply(...ok([{ docId: 'd1', title: '租房指南', content: '内容', updatedAt: '2026-12-01T10:00:00' }]))
+    const docs = await adminGetKbDocs()
+    expect(docs).toEqual([{ docId: 'd1', title: '租房指南', content: '内容', updatedAt: '2026-12-01T10:00:00' }])
+  })
+
+  it('adminSaveKbDoc PUT /admin/api/kb/docs/{docId}', async () => {
+    mock.onPut('/admin/api/kb/docs/d1').reply(...ok({ docId: 'd1', title: '租房指南', content: '内容', updatedAt: '2026-12-01T10:00:00' }))
+    const doc = await adminSaveKbDoc('d1', { title: '租房指南', content: '内容' })
+    expect(doc.docId).toBe('d1')
+    const request = mock.history.put.find((r) => r.url === '/admin/api/kb/docs/d1')
+    expect(JSON.parse(request!.data)).toEqual({ title: '租房指南', content: '内容' })
+  })
+
+  it('adminDeleteKbDoc DELETE /admin/api/kb/docs/{docId}', async () => {
+    mock.onDelete('/admin/api/kb/docs/d1').reply(...ok(null))
+    await adminDeleteKbDoc('d1')
+    expect(mock.history.delete.some((r) => r.url === '/admin/api/kb/docs/d1')).toBe(true)
   })
 })

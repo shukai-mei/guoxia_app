@@ -91,10 +91,11 @@ http.interceptors.response.use(
   },
   (error: AxiosError) => {
     const body = error.response?.data as ApiBody | undefined
-    handleUnauthorized(error.config?.url, body?.code)
+    const code = body?.code ?? error.response?.status ?? -1
+    handleUnauthorized(error.config?.url, code)
     if (body && typeof body.message === 'string' && body.message.trim() !== '') {
-      return Promise.reject(new ApiError(body.code ?? -1, body.message))
+      return Promise.reject(new ApiError(body.code ?? code, body.message))
     }
-    return Promise.reject(new ApiError(-1, '网络异常，请稍后重试'))
+    return Promise.reject(new ApiError(code, '网络异常，请稍后重试'))
   }
 )

@@ -1,21 +1,27 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { getFaq } from '../../api'
+import { getAiChatSwitch, getFaq } from '../../api'
 import type { FaqItem } from '../../api/types'
 import { errorMessageOf } from '../../utils/error'
+import AiChatPanel from '../../components/AiChatPanel.vue'
 
 const loading = ref(true)
 const errorText = ref('')
 const faqItems = ref<FaqItem[]>([])
 const expandedIndex = ref<number | null>(null)
+const chatEnabled = ref(false)
 
 async function load() {
   loading.value = true
   errorText.value = ''
   try {
-    const faqResult = await getFaq()
+    const [faqResult, chatSwitch] = await Promise.all([
+      getFaq(),
+      getAiChatSwitch().catch(() => null)
+    ])
     faqItems.value = faqResult.items
     expandedIndex.value = faqItems.value.length > 0 ? 0 : null
+    chatEnabled.value = chatSwitch?.enabled === true
   } catch (error) {
     faqItems.value = []
     errorText.value = errorMessageOf(error)
@@ -37,7 +43,9 @@ onMounted(load)
 
     <div class="page">
       <div class="page-content">
-        <div class="ai-teaser">
+        <AiChatPanel v-if="chatEnabled" />
+
+        <div v-else class="ai-teaser">
           <span class="ai-badge"><span class="dot"></span>即将上线 · AI 管家</span>
           <div class="ai-head">
             <div class="ai-avatar">

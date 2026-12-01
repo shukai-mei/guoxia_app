@@ -239,3 +239,30 @@ export interface AdminPropertyQuery {
   status?: PropertyStatus
   rentStatus?: RentStatus
 }
+
+export interface AiChatSwitch {
+  enabled: boolean
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface ChatHistory {
+  sessionId: string
+  rounds: number
+  updatedAt: string | null
+  messages: ChatMessage[]
+}
+
+export interface ChatSource {
+  label: string
+}
+
+export interface KbDoc {
+  docId: string
+  title: string
+  content: string
+  updatedAt: string
+}

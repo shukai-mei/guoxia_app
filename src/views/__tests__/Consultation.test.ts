@@ -5,12 +5,21 @@ import Consultation from '../tenant/Consultation.vue'
 import type { FaqListView } from '../../api/types'
 
 vi.mock('../../api', () => ({
-  getFaq: vi.fn()
+  getFaq: vi.fn(),
+  getAiChatSwitch: vi.fn()
 }))
 
-import { getFaq } from '../../api'
+vi.mock('../../components/AiChatPanel.vue', () => ({
+  default: {
+    name: 'AiChatPanel',
+    template: '<div class="ai-chat-panel-stub" />'
+  }
+}))
+
+import { getAiChatSwitch, getFaq } from '../../api'
 
 const mockedFaq = vi.mocked(getFaq)
+const mockedChatSwitch = vi.mocked(getAiChatSwitch)
 
 const FAQ: FaqListView = {
   items: [
@@ -27,10 +36,11 @@ async function mountComponent() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockedChatSwitch.mockResolvedValue({ enabled: false })
 })
 
 describe('Consultation', () => {
-  it('renders AI agent teaser section', async () => {
+  it('renders AI agent teaser section when switch is off', async () => {
     mockedFaq.mockResolvedValue(FAQ)
     const wrapper = await mountComponent()
     const teaser = wrapper.find('.ai-teaser')
@@ -43,6 +53,25 @@ describe('Consultation', () => {
     expect(cta.exists()).toBe(true)
     expect(cta.classes()).toContain('disabled')
     expect(cta.text()).toContain('敬请期待')
+    expect(wrapper.find('.ai-chat-panel-stub').exists()).toBe(false)
+  })
+
+  it('renders teaser when the chat switch request fails', async () => {
+    mockedFaq.mockResolvedValue(FAQ)
+    mockedChatSwitch.mockRejectedValue(new Error('网络异常，请稍后重试'))
+    const wrapper = await mountComponent()
+    expect(wrapper.find('.ai-teaser').exists()).toBe(true)
+    expect(wrapper.find('.ai-chat-panel-stub').exists()).toBe(false)
+    expect(wrapper.findAll('.faq').length).toBe(2)
+  })
+
+  it('renders chat panel and hides teaser when switch is on', async () => {
+    mockedFaq.mockResolvedValue(FAQ)
+    mockedChatSwitch.mockResolvedValue({ enabled: true })
+    const wrapper = await mountComponent()
+    expect(wrapper.find('.ai-chat-panel-stub').exists()).toBe(true)
+    expect(wrapper.find('.ai-teaser').exists()).toBe(false)
+    expect(wrapper.findAll('.faq').length).toBe(2)
   })
 
   it('renders faq cards with first expanded by default', async () => {
