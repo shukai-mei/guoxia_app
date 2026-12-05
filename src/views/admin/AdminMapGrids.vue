@@ -6,6 +6,7 @@ import { adminGetMapGrids, adminUpdateMapGrids } from '../../api'
 import type { Grid, GridInput } from '../../api/types'
 import { loadAMap } from '../../utils/amap'
 import { errorMessageOf } from '../../utils/error'
+import { loadPlaceSearch, searchPois, type PoiResult } from '../../utils/placeSearch'
 
 const router = useRouter()
 
@@ -30,6 +31,41 @@ const cornerMarkers: any[] = []
 const nameDialogVisible = ref(false)
 const nameInput = ref('')
 let draftBounds: { minLat: number; maxLat: number; minLng: number; maxLng: number } | null = null
+
+const keyword = ref('')
+const results = ref<PoiResult[]>([])
+const searching = ref(false)
+const searchFailed = ref(false)
+const searched = ref(false)
+let placeSearchPromise: Promise<any> | null = null
+
+async function runSearch() {
+  const kw = keyword.value.trim()
+  if (!kw || searching.value) {
+    return
+  }
+  searching.value = true
+  searchFailed.value = false
+  const placeSearch = await placeSearchPromise
+  const pois = await searchPois(placeSearch, kw)
+  searching.value = false
+  if (pois === null) {
+    searched.value = false
+    results.value = []
+    searchFailed.value = true
+    return
+  }
+  searched.value = true
+  results.value = pois
+}
+
+function selectResult(item: PoiResult) {
+  if (map) {
+    map.setZoomAndCenter(14, [item.lng, item.lat])
+  }
+  results.value = []
+  searched.value = false
+}
 
 function clearOverlays() {
   for (const rect of rectangles) {
@@ -244,6 +280,7 @@ async function initMap() {
       viewMode: '2D'
     })
     map.on('click', onMapClick)
+    placeSearchPromise = loadPlaceSearch(AMapInstance)
     drawSavedGrids()
   } catch {
     loadFailed.value = true
@@ -263,6 +300,7 @@ onBeforeUnmount(() => {
     map.destroy()
     map = null
   }
+  placeSearchPromise = null
   rectangles.length = 0
   labels.length = 0
   cornerMarkers.length = 0
@@ -290,6 +328,38 @@ onBeforeUnmount(() => {
               {{ drawingSecond ? '再点击地图上的对角点，完成网格' : '在地图上依次点击两个对角点，划出一个网格' }}
             </div>
             <div class="map-wrap">
+              <div class="map-search">
+                <input
+                  v-model="keyword"
+                  class="map-search-input"
+                  type="text"
+                  placeholder="搜索地址定位（深圳市）"
+                  @keyup.enter="runSearch"
+                />
+                <button
+                  type="button"
+                  class="map-search-btn"
+                  :disabled="searching"
+                  @click="runSearch"
+                >
+                  检索
+                </button>
+              </div>
+              <div v-if="results.length" class="map-results">
+                <button
+                  v-for="(item, index) in results"
+                  :key="index"
+                  type="button"
+                  class="map-result"
+                  @click="selectResult(item)"
+                >
+                  <span class="map-result-name">{{ item.name }}</span>
+                  <span class="map-result-addr">{{ item.address }}</span>
+                </button>
+              </div>
+              <div v-else-if="searching" class="map-search-hint">检索中…</div>
+              <div v-else-if="searchFailed" class="map-search-hint">检索失败，请重试</div>
+              <div v-else-if="searched" class="map-search-hint">未找到相关地址</div>
               <div ref="containerRef" class="map-canvas"></div>
               <div v-if="loadFailed" class="map-error">
                 <span>地图加载失败</span>
@@ -372,6 +442,104 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   overflow: hidden;
   border: 0.5px solid var(--line);
+}
+
+.map-search {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.map-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--main);
+  outline: none;
+}
+
+.map-search-btn {
+  height: 28px;
+  border: none;
+  border-radius: 14px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.map-search-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.map-results {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 42px;
+  z-index: 6;
+  max-height: 132px;
+  overflow-y: auto;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.map-result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: #fff;
+  padding: 7px 12px;
+  cursor: pointer;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.map-result:last-child {
+  border-bottom: none;
+}
+
+.map-result-name {
+  display: block;
+  font-size: 12px;
+  color: var(--main);
+  line-height: 1.4;
+}
+
+.map-result-addr {
+  display: block;
+  font-size: 10px;
+  color: var(--sub);
+  line-height: 1.4;
+  margin-top: 1px;
+}
+
+.map-search-hint {
+  position: absolute;
+  left: 8px;
+  top: 42px;
+  z-index: 6;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--sub);
+  padding: 6px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .map-canvas {

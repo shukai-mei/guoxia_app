@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { BuildingMapView, Grid } from '../api/types'
 import { loadAMap } from '../utils/amap'
 import { containsGrid, distanceKm, type LocationPoint } from '../utils/location'
+import { loadPlaceSearch, searchPois, type PoiResult } from '../utils/placeSearch'
 
 const props = defineProps<{
   buildings: BuildingMapView[]
@@ -16,16 +17,23 @@ const emit = defineEmits<{
   select: [buildingId: number]
   clear: []
   locate: []
+  searchSelect: [point: LocationPoint]
 }>()
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const loadFailed = ref(false)
+const keyword = ref('')
+const results = ref<PoiResult[]>([])
+const searching = ref(false)
+const searchFailed = ref(false)
+const searched = ref(false)
 
 let AMapInstance: any = null
 let map: any = null
 let radiusCircle: any = null
 let locationMarker: any = null
 let gridRect: any = null
+let placeSearchPromise: Promise<any> | null = null
 const buildingMarkers = new Map<number, any>()
 
 const PIN_SVG =
@@ -179,6 +187,35 @@ function syncMarkers() {
   }
 }
 
+async function runSearch() {
+  const kw = keyword.value.trim()
+  if (!kw || searching.value) {
+    return
+  }
+  searching.value = true
+  searchFailed.value = false
+  const placeSearch = await placeSearchPromise
+  const pois = await searchPois(placeSearch, kw)
+  searching.value = false
+  if (pois === null) {
+    searched.value = false
+    results.value = []
+    searchFailed.value = true
+    return
+  }
+  searched.value = true
+  results.value = pois
+}
+
+function selectResult(item: PoiResult) {
+  if (map) {
+    map.setZoomAndCenter(14, [item.lng, item.lat])
+  }
+  emit('searchSelect', { lat: item.lat, lng: item.lng })
+  results.value = []
+  searched.value = false
+}
+
 async function initMap() {
   if (!containerRef.value || map) {
     return
@@ -191,6 +228,7 @@ async function initMap() {
     }
     map = new AMapInstance.Map(containerRef.value, { zoom: 14, viewMode: '2D' })
     map.on('click', () => emit('clear'))
+    placeSearchPromise = loadPlaceSearch(AMapInstance)
     applyGridLimit()
     syncCenter()
     syncMarkers()
@@ -257,6 +295,7 @@ onBeforeUnmount(() => {
     map.destroy()
     map = null
   }
+  placeSearchPromise = null
   buildingMarkers.clear()
 })
 </script>
@@ -277,6 +316,38 @@ onBeforeUnmount(() => {
       </svg>
       {{ grid.name }}
     </div>
+    <div class="map-search">
+      <input
+        v-model="keyword"
+        class="map-search-input"
+        type="text"
+        placeholder="搜索地址定位"
+        @keyup.enter="runSearch"
+      />
+      <button
+        type="button"
+        class="map-search-btn"
+        :disabled="searching"
+        @click="runSearch"
+      >
+        检索
+      </button>
+    </div>
+    <div v-if="results.length" class="map-results">
+      <button
+        v-for="(item, index) in results"
+        :key="index"
+        type="button"
+        class="map-result"
+        @click="selectResult(item)"
+      >
+        <span class="map-result-name">{{ item.name }}</span>
+        <span class="map-result-addr">{{ item.address }}</span>
+      </button>
+    </div>
+    <div v-else-if="searching" class="map-search-hint">检索中…</div>
+    <div v-else-if="searchFailed" class="map-search-hint">检索失败，请重试</div>
+    <div v-else-if="searched" class="map-search-hint">未找到相关地址</div>
     <button v-if="!loadFailed" type="button" class="map-locate-btn" aria-label="重新定位" @click="emit('locate')">
       <svg
         viewBox="0 0 24 24"
@@ -320,7 +391,7 @@ onBeforeUnmount(() => {
 .map-grid-label {
   position: absolute;
   left: 10px;
-  top: 8px;
+  bottom: 8px;
   font-size: 10px;
   color: var(--brand);
   background: rgba(255, 255, 255, 0.9);
@@ -332,6 +403,104 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   pointer-events: none;
+}
+
+.map-search {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.map-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--main);
+  outline: none;
+}
+
+.map-search-btn {
+  height: 28px;
+  border: none;
+  border-radius: 14px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.map-search-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.map-results {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 42px;
+  z-index: 6;
+  max-height: 100px;
+  overflow-y: auto;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.map-result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: #fff;
+  padding: 7px 12px;
+  cursor: pointer;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.map-result:last-child {
+  border-bottom: none;
+}
+
+.map-result-name {
+  display: block;
+  font-size: 12px;
+  color: var(--main);
+  line-height: 1.4;
+}
+
+.map-result-addr {
+  display: block;
+  font-size: 10px;
+  color: var(--sub);
+  line-height: 1.4;
+  margin-top: 1px;
+}
+
+.map-search-hint {
+  position: absolute;
+  left: 8px;
+  top: 42px;
+  z-index: 6;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--sub);
+  padding: 6px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .map-locate-btn {

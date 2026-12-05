@@ -361,6 +361,7 @@ function openDetail(property: Property) {
           @select="onMarkerSelect"
           @clear="onMarkerClear"
           @locate="onLocate"
+          @search-select="applyLocatedPoint"
         />
         <div class="map-radius-bar">
           <span class="rl">搜索半径</span>

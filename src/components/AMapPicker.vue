@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadAMap } from '../utils/amap'
 import type { LocationPoint } from '../utils/location'
+import { loadPlaceSearch, searchPois, type PoiResult } from '../utils/placeSearch'
 
 const props = defineProps<{
   modelValue: LocationPoint | null
@@ -14,7 +15,7 @@ const emit = defineEmits<{
 const containerRef = ref<HTMLDivElement | null>(null)
 const loadFailed = ref(false)
 const keyword = ref('')
-const results = ref<Array<{ name: string; address: string; lng: number; lat: number }>>([])
+const results = ref<PoiResult[]>([])
 const searching = ref(false)
 const searchFailed = ref(false)
 const searched = ref(false)
@@ -22,24 +23,7 @@ const searched = ref(false)
 let AMapInstance: any = null
 let map: any = null
 let marker: any = null
-let placeSearch: any = null
-let placeSearchReady: Promise<void> | null = null
-
-function initPlaceSearch() {
-  if (placeSearchReady) {
-    return
-  }
-  placeSearchReady = new Promise<void>((resolve) => {
-    if (!AMapInstance || typeof AMapInstance.plugin !== 'function') {
-      resolve()
-      return
-    }
-    AMapInstance.plugin(['AMap.PlaceSearch'], () => {
-      placeSearch = new AMapInstance.PlaceSearch({ city: '深圳市', pageSize: 10 })
-      resolve()
-    })
-  })
-}
+let placeSearchPromise: Promise<any> | null = null
 
 function placeMarker(point: LocationPoint, zoomTo: boolean) {
   const position = [point.lng, point.lat]
@@ -83,34 +67,20 @@ async function runSearch() {
   }
   searching.value = true
   searchFailed.value = false
-  await placeSearchReady
-  if (!placeSearch || typeof placeSearch.search !== 'function') {
-    searching.value = false
+  const placeSearch = await placeSearchPromise
+  const pois = await searchPois(placeSearch, kw)
+  searching.value = false
+  if (pois === null) {
+    searched.value = false
+    results.value = []
     searchFailed.value = true
     return
   }
-  placeSearch.search(kw, (status: string, result: any) => {
-    searching.value = false
-    if (status === 'complete' && result?.poiList?.pois?.length) {
-      searched.value = true
-      results.value = result.poiList.pois.map((poi: any) => ({
-        name: poi.name,
-        address: poi.address || '',
-        lng: poi.location.lng,
-        lat: poi.location.lat
-      }))
-    } else if (status === 'no_data') {
-      searched.value = true
-      results.value = []
-    } else {
-      searched.value = false
-      results.value = []
-      searchFailed.value = true
-    }
-  })
+  searched.value = true
+  results.value = pois
 }
 
-function selectResult(item: { name: string; address: string; lng: number; lat: number }) {
+function selectResult(item: PoiResult) {
   setPoint(item.lng, item.lat)
   if (map) {
     map.setZoomAndCenter(15, [item.lng, item.lat])
@@ -133,7 +103,7 @@ async function initMap() {
     map.on('click', (event: { lnglat: { getLng: () => number; getLat: () => number } }) => {
       setPoint(event.lnglat.getLng(), event.lnglat.getLat())
     })
-    initPlaceSearch()
+    placeSearchPromise = loadPlaceSearch(AMapInstance)
     if (props.modelValue) {
       placeMarker(props.modelValue, true)
     }
@@ -167,8 +137,7 @@ onBeforeUnmount(() => {
     map = null
   }
   marker = null
-  placeSearch = null
-  placeSearchReady = null
+  placeSearchPromise = null
 })
 </script>
 

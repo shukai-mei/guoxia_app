@@ -47,6 +47,16 @@ class FakeOverlay {
 
 const mapInstances: FakeMap[] = []
 const overlays: FakeOverlay[] = []
+const placeSearchInstances: FakePlaceSearch[] = []
+
+class FakePlaceSearch {
+  options: Record<string, unknown>
+  search = vi.fn()
+  constructor(options: Record<string, unknown>) {
+    this.options = options
+    placeSearchInstances.push(this)
+  }
+}
 
 class FakeMap {
   container: HTMLElement | null
@@ -91,7 +101,11 @@ const FakeAMap = {
     }
   },
   Bounds: FakeBounds,
-  Pixel: FakePixel
+  Pixel: FakePixel,
+  plugin: vi.fn((_plugins: string[], callback: () => void) => {
+    callback()
+  }),
+  PlaceSearch: FakePlaceSearch
 }
 
 const loadAMapMock = vi.hoisted(() => vi.fn())
@@ -142,8 +156,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   mapInstances.length = 0
   overlays.length = 0
+  placeSearchInstances.length = 0
   loadAMapMock.mockResolvedValue(FakeAMap)
 })
+
+function mockSearchResult(pois: unknown[]) {
+  placeSearchInstances[0].search.mockImplementation((_kw: string, cb: (status: string, result: unknown) => void) => {
+    cb('complete', { poiList: { pois } })
+  })
+}
 
 describe('NearbyMap', () => {
   it('initializes map in the container with viewMode 2D', async () => {
@@ -284,6 +305,82 @@ describe('NearbyMap', () => {
     const wrapper = mountMap({ grid: GRID })
     await flushPromises()
     expect(wrapper.find('.map-grid-label').text()).toContain('测试社区')
+    wrapper.unmount()
+  })
+
+  it('loads PlaceSearch plugin with Shenzhen city on init', async () => {
+    const wrapper = mountMap({ grid: GRID })
+    await flushPromises()
+    expect(FakeAMap.plugin).toHaveBeenCalledWith(['AMap.PlaceSearch'], expect.any(Function))
+    expect(placeSearchInstances).toHaveLength(1)
+    expect(placeSearchInstances[0].options).toEqual({ city: '深圳市', pageSize: 10 })
+    wrapper.unmount()
+  })
+
+  it('searches POI and emits searchSelect with zoom on result select', async () => {
+    const wrapper = mountMap({ grid: GRID })
+    await flushPromises()
+    mockSearchResult([
+      { name: '深圳北站', address: '龙华区民治街道', location: { lng: 114.03, lat: 22.61 } },
+      { name: '万象城', address: '罗湖区宝安南路', location: { lng: 114.11, lat: 22.54 } }
+    ])
+
+    await wrapper.find('.map-search-input').setValue('深圳北站')
+    await wrapper.find('.map-search-btn').trigger('click')
+    await flushPromises()
+
+    expect(placeSearchInstances[0].search).toHaveBeenCalledWith('深圳北站', expect.any(Function))
+    expect(wrapper.text()).toContain('万象城')
+    expect(wrapper.text()).toContain('罗湖区宝安南路')
+
+    await wrapper.find('.map-result').trigger('click')
+    expect(mapInstances[0].setZoomAndCenter).toHaveBeenCalledWith(14, [114.03, 22.61])
+    expect(wrapper.emitted('searchSelect')).toEqual([[{ lat: 22.61, lng: 114.03 }]])
+    expect(wrapper.find('.map-results').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('triggers search on Enter key', async () => {
+    const wrapper = mountMap({ grid: GRID })
+    await flushPromises()
+    mockSearchResult([{ name: '深圳北站', address: '龙华区', location: { lng: 114.03, lat: 22.61 } }])
+
+    await wrapper.find('.map-search-input').setValue('深圳北站')
+    await wrapper.find('.map-search-input').trigger('keyup.enter')
+    await flushPromises()
+
+    expect(placeSearchInstances[0].search).toHaveBeenCalledWith('深圳北站', expect.any(Function))
+    expect(wrapper.text()).toContain('龙华区')
+    wrapper.unmount()
+  })
+
+  it('shows no-result hint when POI search returns no_data', async () => {
+    const wrapper = mountMap({ grid: GRID })
+    await flushPromises()
+    placeSearchInstances[0].search.mockImplementation((_kw: string, cb: (status: string) => void) => {
+      cb('no_data')
+    })
+
+    await wrapper.find('.map-search-input').setValue('不存在的地方')
+    await wrapper.find('.map-search-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('未找到相关地址')
+    wrapper.unmount()
+  })
+
+  it('shows failure hint when POI search errors', async () => {
+    const wrapper = mountMap({ grid: GRID })
+    await flushPromises()
+    placeSearchInstances[0].search.mockImplementation((_kw: string, cb: (status: string) => void) => {
+      cb('error')
+    })
+
+    await wrapper.find('.map-search-input').setValue('深圳北站')
+    await wrapper.find('.map-search-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('检索失败，请重试')
     wrapper.unmount()
   })
 })
