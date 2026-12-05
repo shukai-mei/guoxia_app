@@ -14,7 +14,8 @@ const entries = [
   { title: '楼栋管理', desc: '楼栋信息与看房时段', path: '/admin/buildings' },
   { title: '每日密码', desc: '按房源按天维护临时密码', path: '/admin/daily-passwords' },
   { title: '管家管理', desc: '管家档案与二维码', path: '/admin/housekeepers' },
-  { title: '咨询内容配置', desc: '咨询常见问题与看房须知', path: '/admin/content-config' }
+  { title: '咨询内容配置', desc: '咨询常见问题与看房须知', path: '/admin/content-config' },
+  { title: '社区网格', desc: '地图上划定社区网格范围', path: '/admin/map-grids' }
 ]
 
 const loggingOut = ref(false)

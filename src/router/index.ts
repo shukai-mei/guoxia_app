@@ -93,6 +93,11 @@ const router = createRouter({
       path: '/admin/content-config',
       name: 'admin-content-config',
       component: () => import('../views/admin/AdminContentConfig.vue')
+    },
+    {
+      path: '/admin/map-grids',
+      name: 'admin-map-grids',
+      component: () => import('../views/admin/AdminMapGrids.vue')
     }
   ]
 })

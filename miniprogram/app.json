@@ -6,5 +6,11 @@
     "navigationBarTextStyle": "black",
     "backgroundColor": "#f7f8fa"
   },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于展示您附近的房源与社区信息"
+    }
+  },
+  "requiredPrivateInfos": ["getLocation"],
   "sitemapLocation": "sitemap.json"
 }

@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import type { ListInstance } from 'vant'
-import { listProperties } from '../../api'
-import type { Property, RentStatus } from '../../api/types'
+import { listBuildingMap, listGrids, listProperties } from '../../api'
+import type { BuildingMapView, Grid, Property, RentStatus } from '../../api/types'
+import NearbyMap from '../../components/NearbyMap.vue'
 import { errorMessageOf } from '../../utils/error'
+import {
+  clampToGrid,
+  containsGrid,
+  getTenantLocation,
+  nearestGrid,
+  type LocationPoint
+} from '../../utils/location'
 import { isPositiveNumber } from '../../utils/validate'
 
 const router = useRouter()
@@ -20,6 +28,27 @@ const RENT_STATUS_OPTIONS = [
   { text: '待租', value: 'PENDING_RENT' },
   { text: '已租出', value: 'RENTED' }
 ]
+
+const grids = ref<Grid[]>([])
+const selectedGrid = ref<Grid | null>(null)
+const pin = ref<LocationPoint | null>(null)
+const radiusKm = ref(3)
+const radiusPercent = computed(() => ((radiusKm.value - 1) / 4) * 100)
+const buildings = ref<BuildingMapView[]>([])
+const selectedBuildingId = ref<number | null>(null)
+const selectedBuildingName = ref('')
+const initReady = ref(false)
+
+const LAYOUT_OPTIONS = ['单间', '一室一厅', '两室一厅', '三室一厅', '三室两厅', '四室及以上']
+const selectedLayouts = ref<string[]>([])
+const ELEVATOR_OPTIONS = [
+  { text: '全部', value: 'all' },
+  { text: '有', value: 'has' },
+  { text: '无', value: 'none' }
+] as const
+const elevatorFilter = ref<'all' | 'has' | 'none'>('all')
+const floorMin = ref('')
+const floorMax = ref('')
 
 const listRef = ref<ListInstance | null>(null)
 const loading = ref(false)
@@ -38,12 +67,30 @@ function buildParams(): {
   rentMin?: number
   rentMax?: number
   rentStatus?: RentStatus
+  layouts?: string
+  hasElevator?: boolean
+  floorMin?: number
+  floorMax?: number
+  buildingId?: number
+  lat?: number
+  lng?: number
+  radiusKm?: number
+  gridKey?: string
 } {
   const params: {
     keyword?: string
     rentMin?: number
     rentMax?: number
     rentStatus?: RentStatus
+    layouts?: string
+    hasElevator?: boolean
+    floorMin?: number
+    floorMax?: number
+    buildingId?: number
+    lat?: number
+    lng?: number
+    radiusKm?: number
+    gridKey?: string
   } = {}
   if (keyword.value.trim()) {
     params.keyword = keyword.value.trim()
@@ -56,6 +103,29 @@ function buildParams(): {
   }
   if (rentStatus.value) {
     params.rentStatus = rentStatus.value as RentStatus
+  }
+  if (selectedLayouts.value.length > 0) {
+    params.layouts = selectedLayouts.value.join(',')
+  }
+  if (elevatorFilter.value === 'has') {
+    params.hasElevator = true
+  } else if (elevatorFilter.value === 'none') {
+    params.hasElevator = false
+  }
+  if (isPositiveNumber(floorMin.value)) {
+    params.floorMin = Number(floorMin.value)
+  }
+  if (isPositiveNumber(floorMax.value)) {
+    params.floorMax = Number(floorMax.value)
+  }
+  if (selectedBuildingId.value != null) {
+    params.buildingId = selectedBuildingId.value
+  }
+  if (selectedGrid.value && pin.value) {
+    params.lat = pin.value.lat
+    params.lng = pin.value.lng
+    params.radiusKm = radiusKm.value
+    params.gridKey = selectedGrid.value.name
   }
   return params
 }
@@ -140,6 +210,125 @@ async function onRefresh() {
 
 watch(rentStatus, reload)
 
+async function refreshMapData() {
+  if (!selectedGrid.value || !pin.value) {
+    buildings.value = []
+    return
+  }
+  try {
+    buildings.value = await listBuildingMap(pin.value.lat, pin.value.lng, radiusKm.value)
+  } catch {
+    buildings.value = []
+  }
+}
+
+function applyLocatedPoint(point: LocationPoint) {
+  const containing = grids.value.find((g) => containsGrid(g, point.lat, point.lng))
+  if (containing) {
+    selectedGrid.value = containing
+    pin.value = point
+  } else {
+    const nearest = nearestGrid(grids.value, point.lat, point.lng)
+    if (nearest) {
+      selectedGrid.value = nearest
+      pin.value = clampToGrid(nearest, point.lat, point.lng)
+    }
+  }
+  selectedBuildingId.value = null
+  selectedBuildingName.value = ''
+  refreshMapData()
+  reload()
+}
+
+async function onLocate() {
+  const point = await getTenantLocation()
+  if (!point) {
+    showToast('定位失败，请检查定位权限')
+    return
+  }
+  if (grids.value.length === 0) {
+    return
+  }
+  applyLocatedPoint(point)
+}
+
+function onGridChipClick(grid: Grid) {
+  if (selectedGrid.value?.name === grid.name) {
+    return
+  }
+  selectedGrid.value = grid
+  pin.value = { lat: grid.centerLat, lng: grid.centerLng }
+  selectedBuildingId.value = null
+  selectedBuildingName.value = ''
+  refreshMapData()
+  reload()
+}
+
+function onRadiusChange() {
+  refreshMapData()
+  reload()
+}
+
+function onMarkerSelect(buildingId: number) {
+  selectedBuildingId.value = buildingId
+  selectedBuildingName.value =
+    buildings.value.find((b) => b.id === buildingId)?.name ?? ''
+  reload()
+}
+
+function onMarkerClear() {
+  clearBuildingFilter()
+}
+
+function clearBuildingFilter() {
+  selectedBuildingId.value = null
+  selectedBuildingName.value = ''
+  reload()
+}
+
+function toggleLayout(layout: string) {
+  const index = selectedLayouts.value.indexOf(layout)
+  if (index >= 0) {
+    selectedLayouts.value.splice(index, 1)
+  } else {
+    selectedLayouts.value.push(layout)
+  }
+  reload()
+}
+
+function setElevator(value: 'all' | 'has' | 'none') {
+  elevatorFilter.value = value
+  reload()
+}
+
+function applyFloorFilter() {
+  reload()
+}
+
+onMounted(async () => {
+  try {
+    grids.value = await listGrids()
+  } catch {
+    grids.value = []
+  }
+  const point = await getTenantLocation()
+  if (point && grids.value.length > 0) {
+    const containing = grids.value.find((g) => containsGrid(g, point.lat, point.lng))
+    if (containing) {
+      selectedGrid.value = containing
+      pin.value = point
+    } else {
+      const nearest = nearestGrid(grids.value, point.lat, point.lng)
+      if (nearest) {
+        selectedGrid.value = nearest
+        pin.value = clampToGrid(nearest, point.lat, point.lng)
+      }
+    }
+  }
+  refreshMapData()
+  initReady.value = true
+})
+
 function coverOf(property: Property): string | undefined {
   return property.media
     .filter((m) => m.type === 'SURROUNDING')
@@ -162,6 +351,49 @@ function openDetail(property: Property) {
         @search="reload"
         @clear="reload"
       />
+      <div v-if="grids.length > 0" class="map-panel">
+        <NearbyMap
+          :buildings="buildings"
+          :center="pin"
+          :radius-km="radiusKm"
+          :grid="selectedGrid"
+          :selected-building-id="selectedBuildingId"
+          @select="onMarkerSelect"
+          @clear="onMarkerClear"
+          @locate="onLocate"
+        />
+        <div class="map-radius-bar">
+          <span class="rl">搜索半径</span>
+          <input
+            v-model.number="radiusKm"
+            type="range"
+            min="1"
+            max="5"
+            step="1"
+            :style="{
+              background: `linear-gradient(90deg, var(--brand) ${radiusPercent}%, #e5e7e6 ${radiusPercent}%)`
+            }"
+            @change="onRadiusChange"
+          />
+          <span class="rv">{{ radiusKm }} km</span>
+        </div>
+        <div class="grid-bar">
+          <span class="gl">社区</span>
+          <span
+            v-for="grid in grids"
+            :key="grid.name"
+            class="g"
+            :class="{ on: selectedGrid?.name === grid.name }"
+            @click="onGridChipClick(grid)"
+          >
+            {{ grid.name }}
+          </span>
+        </div>
+      </div>
+      <div v-if="selectedBuildingName" class="building-chip">
+        {{ selectedBuildingName }}
+        <span class="x" @click="clearBuildingFilter">✕</span>
+      </div>
       <div class="filter-chips">
         <div
           v-for="option in RENT_STATUS_OPTIONS"
@@ -176,7 +408,43 @@ function openDetail(property: Property) {
       <div class="rent-filter">
         <van-field v-model="rentMin" type="digit" placeholder="¥ 最低" class="rent-field" />
         <van-field v-model="rentMax" type="digit" placeholder="¥ 最高" class="rent-field" />
-        <van-button size="small" type="primary" class="filter-btn" @click="reload">筛选</van-button>
+        <van-button size="small" type="primary" class="filter-btn" @click="applyFloorFilter">
+          筛选
+        </van-button>
+      </div>
+      <div class="filter-card">
+        <div class="f-label">户型</div>
+        <div class="layout-chips">
+          <span
+            v-for="layout in LAYOUT_OPTIONS"
+            :key="layout"
+            class="chip f-chip"
+            :class="{ on: selectedLayouts.includes(layout) }"
+            @click="toggleLayout(layout)"
+          >
+            {{ layout }}
+          </span>
+        </div>
+        <div class="f-divider" />
+        <div class="f-label">电梯</div>
+        <div class="elevator-row">
+          <span
+            v-for="option in ELEVATOR_OPTIONS"
+            :key="option.value"
+            class="chip"
+            :class="{ on: elevatorFilter === option.value }"
+            @click="setElevator(option.value)"
+          >
+            {{ option.text }}
+          </span>
+        </div>
+        <div class="f-divider" />
+        <div class="f-label">楼层区间</div>
+        <div class="floor-row">
+          <van-field v-model="floorMin" type="digit" placeholder="最低层" class="floor-field" />
+          <span class="floor-sep">—</span>
+          <van-field v-model="floorMax" type="digit" placeholder="最高层" class="floor-field" />
+        </div>
       </div>
     </div>
 
@@ -184,6 +452,7 @@ function openDetail(property: Property) {
       <div class="page-content">
         <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
           <van-list
+            v-if="initReady"
             ref="listRef"
             v-model:loading="loading"
             :finished="finished"
@@ -246,6 +515,22 @@ function openDetail(property: Property) {
                         :class="property.rentStatus === 'RENTED' ? 'status-tag--rented' : 'status-tag--rent'"
                       >
                         {{ property.rentStatus === 'RENTED' ? '已租出' : '待租' }}
+                      </span>
+                      <span
+                        v-if="pin && property.distanceKm != null"
+                        class="dist-tag"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" />
+                          <circle cx="12" cy="10" r="2.6" />
+                        </svg>
+                        距你 {{ property.distanceKm }}km
                       </span>
                     </div>
                     <div class="property-location">{{ property.location }}</div>
@@ -311,6 +596,125 @@ function openDetail(property: Property) {
   border-radius: 14px;
 }
 
+.map-panel {
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 12px;
+  background: #edf1ef;
+  border: 0.5px solid var(--line);
+}
+
+.map-radius-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  padding: 9px 12px;
+  border-top: 0.5px solid var(--line);
+}
+
+.map-radius-bar .rl {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.map-radius-bar .rv {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
+  white-space: nowrap;
+  min-width: 34px;
+  text-align: right;
+}
+
+.map-radius-bar input[type='range'] {
+  flex: 1;
+  -webkit-appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  background: #e5e7e6;
+  outline: none;
+}
+
+.map-radius-bar input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--brand);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+}
+
+.grid-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  padding: 9px 12px;
+  border-top: 0.5px solid var(--line);
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.grid-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.grid-bar .gl {
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.grid-bar .g {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--sub);
+  background: #f5f6f7;
+  border: 0.5px solid var(--line);
+  border-radius: 16px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.grid-bar .g.on {
+  color: var(--brand);
+  background: var(--brand-light);
+  border-color: var(--brand);
+  font-weight: 500;
+}
+
+.building-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--brand);
+  background: var(--brand-light);
+  border: 0.5px solid var(--brand);
+  border-radius: 16px;
+  padding: 3px 10px;
+  margin-bottom: 10px;
+}
+
+.building-chip .x {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 .filter-chips {
   display: flex;
   gap: 8px;
@@ -352,6 +756,81 @@ function openDetail(property: Property) {
 
 .filter-btn {
   flex-shrink: 0;
+}
+
+.filter-card {
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-top: 12px;
+}
+
+.f-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 7px;
+}
+
+.layout-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.f-chip {
+  flex: none;
+  padding: 3px 10px;
+}
+
+.f-divider {
+  border-top: 0.5px solid var(--line);
+  margin: 10px 0;
+}
+
+.elevator-row {
+  display: flex;
+  gap: 8px;
+}
+
+.elevator-row .chip {
+  padding: 6px 0;
+}
+
+.floor-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.floor-field {
+  flex: 1;
+  padding: 7px 10px;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+}
+
+.floor-sep {
+  color: var(--hint);
+}
+
+.dist-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+  background: #f0f1f2;
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-left: 6px;
+}
+
+.dist-tag svg {
+  width: 11px;
+  height: 11px;
 }
 
 .state-block {

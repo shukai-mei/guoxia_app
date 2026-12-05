@@ -13,11 +13,13 @@ vi.mock('vant', async (importOriginal) => {
 })
 
 vi.mock('../../api', () => ({
-  listProperties: vi.fn()
+  listProperties: vi.fn(),
+  listGrids: vi.fn(),
+  listBuildingMap: vi.fn()
 }))
 
 import { showToast } from 'vant'
-import { listProperties } from '../../api'
+import { listBuildingMap, listGrids, listProperties } from '../../api'
 
 const mockedList = vi.mocked(listProperties)
 
@@ -67,6 +69,8 @@ function propertyOf(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(listGrids).mockResolvedValue([])
+  vi.mocked(listBuildingMap).mockResolvedValue([])
 })
 
 describe('PropertyList', () => {

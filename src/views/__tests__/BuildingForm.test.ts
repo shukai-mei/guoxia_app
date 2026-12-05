@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { defineComponent } from 'vue'
 import { mountAt } from './helpers'
 import BuildingForm from '../admin/BuildingForm.vue'
 
@@ -17,6 +18,20 @@ vi.mock('../../api', () => ({
   adminCreateBuilding: vi.fn(),
   adminUpdateBuilding: vi.fn(),
   listHousekeepers: vi.fn()
+}))
+
+vi.mock('../../components/AMapPicker.vue', () => ({
+  default: defineComponent({
+    name: 'AMapPickerStub',
+    props: {
+      modelValue: { type: Object, default: null }
+    },
+    emits: ['update:modelValue'],
+    template: `<div class="amap-picker-stub">
+      <button class="stub-pick" @click="$emit('update:modelValue', { lat: 22.55, lng: 114.05 })">pick</button>
+      <button class="stub-clear" @click="$emit('update:modelValue', null)">clear</button>
+    </div>`
+  })
 }))
 
 import { showToast } from 'vant'
@@ -406,5 +421,71 @@ describe('BuildingForm', () => {
       '3',
       expect.objectContaining({ selfOpenSupported: false })
     )
+  })
+
+  it('submits picked coordinates on create', async () => {
+    mockedCreate.mockResolvedValue({ id: 4 } as never)
+    const { wrapper } = await mountAt(BuildingForm, '/admin/buildings/new')
+    await flushPromises()
+    await wrapper.find('input[placeholder="请输入楼栋名称"]').setValue('B栋')
+    await wrapper.find('input[placeholder="请输入地址"]').setValue('幸福路 2 号')
+    await wrapper.find('input[placeholder="请输入时段长度，至少 30 分钟"]').setValue('60')
+    await wrapper.find('.stub-pick').trigger('click')
+    const form = vmForm(wrapper).form
+    form.slotStartTime = '09:00'
+    form.slotEndTime = '10:00'
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mockedCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ latitude: 22.55, longitude: 114.05 })
+    )
+  })
+
+  it('omits coordinates when not picked on create', async () => {
+    mockedCreate.mockResolvedValue({ id: 4 } as never)
+    const { wrapper } = await mountAt(BuildingForm, '/admin/buildings/new')
+    await flushPromises()
+    await wrapper.find('input[placeholder="请输入楼栋名称"]').setValue('B栋')
+    await wrapper.find('input[placeholder="请输入地址"]').setValue('幸福路 2 号')
+    await wrapper.find('input[placeholder="请输入时段长度，至少 30 分钟"]').setValue('60')
+    const form = vmForm(wrapper).form
+    form.slotStartTime = '09:00'
+    form.slotEndTime = '10:00'
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    const payload = mockedCreate.mock.calls[0]![0] as unknown as Record<string, unknown>
+    expect(payload.latitude).toBeUndefined()
+    expect(payload.longitude).toBeUndefined()
+  })
+
+  it('echoes existing coordinates in edit mode and clears them', async () => {
+    mockedGet.mockResolvedValue({
+      id: 3,
+      name: 'A栋',
+      address: '幸福路 1 号',
+      hasElevator: true,
+      totalFloors: 12,
+      elevatorRatio: '两梯四户',
+      deliveryFacilities: '楼下驿站',
+      livingExperience: '采光好',
+      slotStartTime: '06:00',
+      slotEndTime: '14:00',
+      slotDurationMinutes: 120,
+      accessDeviceSerial: 'HIK-DEV-001',
+      selfOpenSupported: true,
+      latitude: 22.6,
+      longitude: 114.2,
+      housekeeper: null,
+      media: []
+    })
+    mockedUpdate.mockResolvedValue({ id: 3 } as never)
+    const { wrapper } = await mountAt(BuildingForm, '/admin/buildings/3/edit')
+    await flushPromises()
+    await wrapper.find('.stub-clear').trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    const payload = mockedUpdate.mock.calls[0]![1] as unknown as Record<string, unknown>
+    expect(payload.latitude).toBeUndefined()
+    expect(payload.longitude).toBeUndefined()
   })
 })

@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MockAdapter from 'axios-mock-adapter'
 import { ApiError, http, unwrapBody } from '../http'
 
+function futureExpiresAt(): string {
+  return new Date(Date.now() + 60 * 60 * 1000).toISOString()
+}
+
 describe('unwrapBody', () => {
   it('returns data when code is 0', () => {
     expect(unwrapBody({ code: 0, message: 'success', data: { id: 1 } })).toEqual({ id: 1 })
@@ -127,7 +131,7 @@ describe('admin auth header injection', () => {
     const mock2 = new MockAdapter(freshHttp)
     localStorage.setItem(
       'adminAuth',
-      JSON.stringify({ token: 'admin-token-1', expiresAt: '2026-12-02T15:00:00' })
+      JSON.stringify({ token: 'admin-token-1', expiresAt: futureExpiresAt() })
     )
     mock2.onGet('/admin/api/properties').reply(200, { code: 0, data: [] })
     await freshHttp.get('/admin/api/properties')
@@ -151,7 +155,7 @@ describe('admin auth header injection', () => {
     const mock2 = new MockAdapter(freshHttp)
     localStorage.setItem(
       'adminAuth',
-      JSON.stringify({ token: 'admin-token-2', expiresAt: '2026-12-02T15:00:00' })
+      JSON.stringify({ token: 'admin-token-2', expiresAt: futureExpiresAt() })
     )
     mock2.onPost('/admin/api/auth/login').reply(200, { code: 0, data: { token: 'x' } })
     await freshHttp.post('/admin/api/auth/login', { username: 'u', password: 'p' })
@@ -165,7 +169,7 @@ describe('admin auth header injection', () => {
     const mock2 = new MockAdapter(freshHttp)
     localStorage.setItem(
       'adminAuth',
-      JSON.stringify({ token: 'admin-token-3', expiresAt: '2026-12-02T15:00:00' })
+      JSON.stringify({ token: 'admin-token-3', expiresAt: futureExpiresAt() })
     )
     mock2.onGet('/api/properties').reply(200, { code: 0, data: [] })
     await freshHttp.get('/api/properties')
@@ -200,7 +204,7 @@ describe('admin 401 handling', () => {
     const mock2 = new MockAdapter(freshHttp)
     localStorage.setItem(
       'adminAuth',
-      JSON.stringify({ token: 'expired-token', expiresAt: '2026-12-02T15:00:00' })
+      JSON.stringify({ token: 'expired-token', expiresAt: futureExpiresAt() })
     )
     mock2.onGet('/admin/api/properties').reply(200, {
       code: 401,
@@ -220,7 +224,7 @@ describe('admin 401 handling', () => {
     const mock2 = new MockAdapter(freshHttp)
     localStorage.setItem(
       'adminAuth',
-      JSON.stringify({ token: 'other-token', expiresAt: '2026-12-02T15:00:00' })
+      JSON.stringify({ token: 'other-token', expiresAt: futureExpiresAt() })
     )
     mock2.onPost('/admin/api/auth/login').reply(200, {
       code: 401,

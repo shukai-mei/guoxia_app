@@ -5,11 +5,15 @@ import type {
   AppointmentInput,
   Building,
   BuildingInput,
+  BuildingMapView,
   DailyPassword,
   DailyPasswordInput,
   FaqListView,
+  Grid,
+  GridInput,
   Housekeeper,
   HousekeeperInput,
+  JsSdkConfigView,
   MyAppointment,
   PageResult,
   Property,
@@ -26,6 +30,32 @@ export function listProperties(params: PropertyQuery = {}, page?: number): Promi
   return http
     .get('/api/properties', { params: { ...params, ...(page === undefined ? {} : { page }) } })
     .then((r) => r.data as PageResult<Property>)
+}
+
+export function listGrids(): Promise<Grid[]> {
+  return http.get('/api/grids').then((r) => r.data as Grid[])
+}
+
+export function listBuildingMap(
+  lat?: number,
+  lng?: number,
+  radiusKm?: number
+): Promise<BuildingMapView[]> {
+  const params: Record<string, number> = {}
+  if (lat !== undefined) {
+    params.lat = lat
+  }
+  if (lng !== undefined) {
+    params.lng = lng
+  }
+  if (radiusKm !== undefined) {
+    params.radiusKm = radiusKm
+  }
+  return http.get('/api/buildings/map', { params }).then((r) => r.data as BuildingMapView[])
+}
+
+export function getJsSdkConfig(url: string): Promise<JsSdkConfigView> {
+  return http.get('/api/wechat/js-sdk-config', { params: { url } }).then((r) => r.data as JsSdkConfigView)
 }
 
 export function getProperty(id: number | string): Promise<Property> {
@@ -198,4 +228,12 @@ export function adminGetViewingRules(): Promise<ViewingRulesView> {
 
 export function adminUpdateViewingRules(input: ViewingRulesView): Promise<ViewingRulesView> {
   return http.put('/admin/api/config/viewing-rules', input).then((r) => r.data as ViewingRulesView)
+}
+
+export function adminGetMapGrids(): Promise<Grid[]> {
+  return http.get('/admin/api/config/map-grids').then((r) => r.data as Grid[])
+}
+
+export function adminUpdateMapGrids(input: GridInput[]): Promise<Grid[]> {
+  return http.put('/admin/api/config/map-grids', input).then((r) => r.data as Grid[])
 }

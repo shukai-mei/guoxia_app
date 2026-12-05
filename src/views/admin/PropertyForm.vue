@@ -7,6 +7,7 @@ import { ApiError } from '../../api/http'
 import type { Building, MediaInput, MediaType, PropertyInput } from '../../api/types'
 import MediaUploader, { type UploadedMedia } from '../../components/MediaUploader.vue'
 import { errorMessageOf } from '../../utils/error'
+import { isPositiveNumber } from '../../utils/validate'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,10 +15,13 @@ const router = useRouter()
 const isEdit = computed(() => route.name === 'admin-property-edit')
 const propertyId = route.params.id as string | undefined
 
+const LAYOUT_OPTIONS = ['单间', '一室一厅', '两室一厅', '三室一厅', '三室两厅', '四室及以上']
+
 const form = ref({
   title: '',
   location: '',
   layout: '',
+  floor: '',
   area: '',
   rent: '',
   contact: '',
@@ -30,6 +34,17 @@ const videos = ref<UploadedMedia[]>([])
 const buildings = ref<Building[]>([])
 const buildingId = ref<number | null>(null)
 const buildingPickerShow = ref(false)
+
+const layoutPickerShow = ref(false)
+const pickedLayout = ref<string[]>(['单间'])
+
+const layoutOptions = computed(() => {
+  const values = [...LAYOUT_OPTIONS]
+  if (form.value.layout && !values.includes(form.value.layout)) {
+    values.unshift(form.value.layout)
+  }
+  return values.map((value) => ({ text: value, value }))
+})
 
 const loading = ref(isEdit.value)
 const loadError = ref('')
@@ -58,6 +73,7 @@ onMounted(async () => {
         title: property.title,
         location: property.location,
         layout: property.layout,
+        floor: property.floor != null ? String(property.floor) : '',
         area: String(property.area),
         rent: String(property.rent),
         contact: property.contact,
@@ -87,7 +103,10 @@ function validate(): string | null {
     return '请填写位置'
   }
   if (!f.layout.trim()) {
-    return '请填写户型'
+    return '请选择户型'
+  }
+  if (f.floor.trim() !== '' && !isPositiveNumber(f.floor.trim())) {
+    return '楼层需为正整数'
   }
   const area = Number(f.area)
   if (f.area.trim() === '' || !Number.isFinite(area) || area <= 0) {
@@ -125,6 +144,16 @@ function onBuildingConfirm({ selectedValues }: { selectedValues: Array<string | 
   buildingPickerShow.value = false
 }
 
+function openLayoutPicker() {
+  pickedLayout.value = [form.value.layout || LAYOUT_OPTIONS[0]]
+  layoutPickerShow.value = true
+}
+
+function onLayoutConfirm({ selectedValues }: { selectedValues: Array<string | number> }) {
+  form.value.layout = (selectedValues[0] as string) ?? ''
+  layoutPickerShow.value = false
+}
+
 async function onSubmit() {
   const error = validate()
   if (error) {
@@ -143,6 +172,9 @@ async function onSubmit() {
   }
   if (form.value.description.trim()) {
     input.description = form.value.description.trim()
+  }
+  if (form.value.floor.trim()) {
+    input.floor = Number(form.value.floor)
   }
   if (form.value.ttlockLockId.trim()) {
     input.ttlockLockId = form.value.ttlockLockId.trim()
@@ -210,10 +242,19 @@ function goBack() {
                 @click="buildingPickerShow = true"
               />
               <van-field
-                v-model="form.layout"
+                :model-value="form.layout"
+                readonly
+                is-link
                 label="户型"
-                placeholder="如：两室一厅"
-                :rules="[{ required: true, message: '请填写户型' }]"
+                placeholder="请选择户型"
+                :rules="[{ required: true, message: '请选择户型' }]"
+                @click="openLayoutPicker"
+              />
+              <van-field
+                v-model="form.floor"
+                type="digit"
+                label="楼层"
+                placeholder="选填，请输入楼层"
               />
               <van-field
                 v-model="form.area"
@@ -279,6 +320,16 @@ function goBack() {
           {{ option.name }}
         </template>
       </van-picker>
+    </van-popup>
+
+    <van-popup v-model:show="layoutPickerShow" position="bottom" round>
+      <van-picker
+        v-model="pickedLayout"
+        title="选择户型"
+        :columns="layoutOptions"
+        @confirm="onLayoutConfirm"
+        @cancel="layoutPickerShow = false"
+      />
     </van-popup>
   </div>
 </template>

@@ -21,6 +21,7 @@ vi.mock('../../api', () => ({
 }))
 
 import { adminGetProperty, adminListBuildings, createProperty, updateProperty } from '../../api'
+import { showToast } from 'vant'
 
 const mockedListBuildings = vi.mocked(adminListBuildings)
 const mockedAdminGetProperty = vi.mocked(adminGetProperty)
@@ -35,7 +36,7 @@ const BUILDINGS = [
 async function fillBaseForm(wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) {
   await wrapper.find('input[placeholder="请输入房源标题"]').setValue('阳光公寓')
   await wrapper.find('input[placeholder="请输入位置"]').setValue('幸福路 1 号')
-  await wrapper.find('input[placeholder="如：两室一厅"]').setValue('两室一厅')
+  vmOf(wrapper).onLayoutConfirm({ selectedValues: ['两室一厅'] })
   await wrapper.find('input[placeholder="请输入面积"]').setValue('60')
   await wrapper.find('input[placeholder="请输入月租金"]').setValue('3000')
   await wrapper.find('input[placeholder="请输入联系方式"]').setValue('13800138000')
@@ -44,6 +45,7 @@ async function fillBaseForm(wrapper: Awaited<ReturnType<typeof mountAt>>['wrappe
 function vmOf(wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) {
   return wrapper.vm as unknown as {
     onBuildingConfirm: (payload: { selectedValues: Array<string | number> }) => void
+    onLayoutConfirm: (payload: { selectedValues: Array<string | number> }) => void
   }
 }
 
@@ -227,6 +229,146 @@ describe('PropertyForm', () => {
     await flushPromises()
     expect(mockedCreate).toHaveBeenCalledWith(
       expect.objectContaining({ ttlockLockId: 'x'.repeat(64) })
+    )
+  })
+
+  it('requires layout selection before submit', async () => {
+    const { wrapper } = await mountAt(PropertyForm, '/admin/properties/new')
+    await flushPromises()
+    await wrapper.find('input[placeholder="请输入房源标题"]').setValue('阳光公寓')
+    await wrapper.find('input[placeholder="请输入位置"]').setValue('幸福路 1 号')
+    await wrapper.find('input[placeholder="请输入面积"]').setValue('60')
+    await wrapper.find('input[placeholder="请输入月租金"]').setValue('3000')
+    await wrapper.find('input[placeholder="请输入联系方式"]').setValue('13800138000')
+    vmOf(wrapper).onBuildingConfirm({ selectedValues: [BUILDINGS[0].id] })
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('.van-field__error-message').text()).toBe('请选择户型')
+    expect(mockedCreate).not.toHaveBeenCalled()
+  })
+
+  it('submits selected layout from enum picker', async () => {
+    mockedCreate.mockResolvedValue({ id: 1 } as never)
+    const { wrapper } = await mountAt(PropertyForm, '/admin/properties/new')
+    await flushPromises()
+    await wrapper.find('input[placeholder="请输入房源标题"]').setValue('阳光公寓')
+    await wrapper.find('input[placeholder="请输入位置"]').setValue('幸福路 1 号')
+    vmOf(wrapper).onLayoutConfirm({ selectedValues: ['四室及以上'] })
+    await wrapper.find('input[placeholder="请输入面积"]').setValue('60')
+    await wrapper.find('input[placeholder="请输入月租金"]').setValue('3000')
+    await wrapper.find('input[placeholder="请输入联系方式"]').setValue('13800138000')
+    vmOf(wrapper).onBuildingConfirm({ selectedValues: [BUILDINGS[0].id] })
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mockedCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ layout: '四室及以上' })
+    )
+  })
+
+  it('submits floor when filled and omits it when empty', async () => {
+    mockedCreate.mockResolvedValue({ id: 1 } as never)
+    const { wrapper } = await mountAt(PropertyForm, '/admin/properties/new')
+    await flushPromises()
+    await fillBaseForm(wrapper)
+    await wrapper.find('input[placeholder="选填，请输入楼层"]').setValue('12')
+    vmOf(wrapper).onBuildingConfirm({ selectedValues: [BUILDINGS[0].id] })
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ floor: 12 }))
+
+    vi.clearAllMocks()
+    mockedListBuildings.mockResolvedValue({ items: BUILDINGS, page: 1, size: 20, hasMore: false })
+    mockedCreate.mockResolvedValue({ id: 1 } as never)
+    const { wrapper: wrapper2 } = await mountAt(PropertyForm, '/admin/properties/new')
+    await flushPromises()
+    await fillBaseForm(wrapper2)
+    vmOf(wrapper2).onBuildingConfirm({ selectedValues: [BUILDINGS[0].id] })
+    await flushPromises()
+    await wrapper2.find('form').trigger('submit')
+    await flushPromises()
+    const payload = mockedCreate.mock.calls[0]![0] as unknown as Record<string, unknown>
+    expect(payload.floor).toBeUndefined()
+  })
+
+  it('rejects invalid floor values', async () => {
+    mockedCreate.mockResolvedValue({ id: 1 } as never)
+    const { wrapper } = await mountAt(PropertyForm, '/admin/properties/new')
+    await flushPromises()
+    await fillBaseForm(wrapper)
+    await wrapper.find('input[placeholder="选填，请输入楼层"]').setValue('0')
+    vmOf(wrapper).onBuildingConfirm({ selectedValues: [BUILDINGS[0].id] })
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(showToast).toHaveBeenCalledWith('楼层需为正整数')
+    expect(mockedCreate).not.toHaveBeenCalled()
+  })
+
+  it('echoes layout and floor in edit mode and submits floor', async () => {
+    mockedAdminGetProperty.mockResolvedValue({
+      id: 5,
+      title: '阳光公寓',
+      location: '幸福路 1 号',
+      layout: '三室一厅',
+      floor: 8,
+      area: 60,
+      rent: 3000,
+      description: null,
+      contact: '13800138000',
+      buildingId: 4,
+      building: null,
+      status: 'AVAILABLE',
+      rentStatus: 'PENDING_RENT',
+      ttlockLockId: null,
+      media: []
+    })
+    mockedUpdate.mockResolvedValue({ id: 5 } as never)
+    const { wrapper } = await mountAt(PropertyForm, '/admin/properties/5/edit')
+    await flushPromises()
+    const readonlyFields = wrapper.findAll('.van-field__control[readonly]')
+    expect((readonlyFields[1].element as HTMLInputElement).value).toBe('三室一厅')
+    expect(
+      (wrapper.find('input[placeholder="选填，请输入楼层"]').element as HTMLInputElement).value
+    ).toBe('8')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mockedUpdate).toHaveBeenCalledWith(
+      '5',
+      expect.objectContaining({ layout: '三室一厅', floor: 8 })
+    )
+  })
+
+  it('keeps legacy non-enum layout selectable in edit mode', async () => {
+    mockedAdminGetProperty.mockResolvedValue({
+      id: 5,
+      title: '阳光公寓',
+      location: '幸福路 1 号',
+      layout: '三房一厅',
+      floor: null,
+      area: 60,
+      rent: 3000,
+      description: null,
+      contact: '13800138000',
+      buildingId: 4,
+      building: null,
+      status: 'AVAILABLE',
+      rentStatus: 'PENDING_RENT',
+      ttlockLockId: null,
+      media: []
+    })
+    mockedUpdate.mockResolvedValue({ id: 5 } as never)
+    const { wrapper } = await mountAt(PropertyForm, '/admin/properties/5/edit')
+    await flushPromises()
+    const readonlyFields = wrapper.findAll('.van-field__control[readonly]')
+    expect((readonlyFields[1].element as HTMLInputElement).value).toBe('三房一厅')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mockedUpdate).toHaveBeenCalledWith(
+      '5',
+      expect.objectContaining({ layout: '三房一厅' })
     )
   })
 })

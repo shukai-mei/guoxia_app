@@ -47,6 +47,8 @@ export interface Property {
   status: PropertyStatus
   rentStatus: RentStatus
   media: MediaItem[]
+  floor?: number | null
+  distanceKm?: number | null
 }
 
 export interface Building {
@@ -65,6 +67,8 @@ export interface Building {
   selfOpenSupported: boolean
   housekeeper: Housekeeper | null
   media: BuildingMediaItem[]
+  latitude?: number | null
+  longitude?: number | null
 }
 
 export interface Slot {
@@ -187,6 +191,7 @@ export interface PropertyInput {
   contact: string
   buildingId: number
   ttlockLockId?: string
+  floor?: number
   media: MediaInput[]
 }
 
@@ -204,6 +209,8 @@ export interface BuildingInput {
   accessDeviceSerial?: string
   selfOpenSupported?: boolean
   housekeeperId?: number
+  latitude?: number
+  longitude?: number
   media: BuildingMediaInput[]
 }
 
@@ -232,10 +239,53 @@ export interface PropertyQuery {
   rentMin?: number
   rentMax?: number
   rentStatus?: RentStatus
+  layouts?: string
+  hasElevator?: boolean
+  floorMin?: number
+  floorMax?: number
+  buildingId?: number
+  lat?: number
+  lng?: number
+  radiusKm?: number
+  gridKey?: string
 }
 
 export interface AdminPropertyQuery {
   keyword?: string
   status?: PropertyStatus
   rentStatus?: RentStatus
+}
+
+export interface Grid {
+  name: string
+  minLat: number
+  maxLat: number
+  minLng: number
+  maxLng: number
+  centerLat: number
+  centerLng: number
+}
+
+export interface GridInput {
+  name: string
+  minLat: number
+  maxLat: number
+  minLng: number
+  maxLng: number
+}
+
+export interface BuildingMapView {
+  id: number
+  name: string
+  latitude: number
+  longitude: number
+  onShelfCount: number
+  distanceKm?: number | null
+}
+
+export interface JsSdkConfigView {
+  appId: string
+  timestamp: number
+  nonceStr: string
+  signature: string
 }

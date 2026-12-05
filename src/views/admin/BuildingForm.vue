@@ -10,8 +10,10 @@ import {
 } from '../../api'
 import { ApiError } from '../../api/http'
 import type { BuildingInput, BuildingMediaItem, Housekeeper } from '../../api/types'
+import AMapPicker from '../../components/AMapPicker.vue'
 import MediaUploader, { type UploadedMedia } from '../../components/MediaUploader.vue'
 import { errorMessageOf } from '../../utils/error'
+import type { LocationPoint } from '../../utils/location'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,6 +36,7 @@ const form = ref({
   selfOpenSupported: false
 })
 const media = ref<UploadedMedia[]>([])
+const coords = ref<LocationPoint | null>(null)
 
 const loading = ref(isEdit.value)
 const loadError = ref('')
@@ -123,6 +126,10 @@ onMounted(async () => {
     }
     selectedHousekeeperId.value = building.housekeeper?.id ?? null
     media.value = toMediaUploaded(building.media)
+    coords.value =
+      building.latitude != null && building.longitude != null
+        ? { lat: building.latitude, lng: building.longitude }
+        : null
   } catch (error) {
     loadError.value =
       error instanceof ApiError && error.code === 404
@@ -206,6 +213,10 @@ function buildInput(): BuildingInput {
   }
   if (selectedHousekeeperId.value != null) {
     input.housekeeperId = selectedHousekeeperId.value
+  }
+  if (coords.value) {
+    input.latitude = coords.value.lat
+    input.longitude = coords.value.lng
   }
   return input
 }
@@ -345,6 +356,11 @@ function goBack() {
               />
             </van-cell-group>
 
+            <div class="map-pick-section">
+              <div class="map-pick-label">地图选点（选填，用于租客端附近检索）</div>
+              <AMapPicker v-model="coords" />
+            </div>
+
             <div class="media-section">
               <MediaUploader v-model="media" type="SURROUNDING" label="地址参考图" />
             </div>
@@ -393,6 +409,19 @@ function goBack() {
   border-radius: 8px;
   margin: 12px 16px 0;
   padding: 12px;
+}
+
+.map-pick-section {
+  background: #fff;
+  border-radius: 8px;
+  margin: 12px 16px 0;
+  padding: 12px;
+}
+
+.map-pick-label {
+  font-size: 12px;
+  color: #969799;
+  margin-bottom: 8px;
 }
 
 .submit-wrap {

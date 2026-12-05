@@ -7,6 +7,10 @@ import { http } from '../../api/http'
 
 const mock = new MockAdapter(http)
 
+function futureExpiresAt(): string {
+  return new Date(Date.now() + 60 * 60 * 1000).toISOString()
+}
+
 beforeEach(() => {
   localStorage.clear()
   mock.reset()
@@ -38,7 +42,7 @@ describe('AdminHome', () => {
   it('退出登录调登出接口、清凭证并跳转登录页', async () => {
     localStorage.setItem(
       'adminAuth',
-      JSON.stringify({ token: 'logout-token', expiresAt: '2026-12-02T15:00:00' })
+      JSON.stringify({ token: 'logout-token', expiresAt: futureExpiresAt() })
     )
     mock.onPost('/admin/api/auth/logout').reply(200, { code: 0, message: 'success', data: null })
 
