@@ -38,11 +38,10 @@ vi.mock('../../components/NearbyMap.vue', () => ({
       grid: { type: Object, default: null },
       selectedBuildingId: { type: Number, default: null }
     },
-    emits: ['select', 'clear', 'locate'],
+    emits: ['select', 'locate'],
     template: `<div class="nearby-map-stub">
       <button class="stub-locate" @click="$emit('locate')">locate</button>
       <button class="stub-select" @click="$emit('select', 11)">select</button>
-      <button class="stub-clear" @click="$emit('clear')">clear</button>
     </div>`
   })
 }))
@@ -111,22 +110,24 @@ beforeEach(() => {
 })
 
 describe('PropertyList 网格与地图联动', () => {
-  it('auto-selects containing grid when location succeeds inside a grid', async () => {
-    getTenantLocationMock.mockResolvedValue({ lat: 22.65, lng: 114.0 })
+  it('defaults to the first grid without querying location', async () => {
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
+    expect(getTenantLocationMock).not.toHaveBeenCalled()
     expect(wrapper.findAll('.g').map((g) => g.text())).toEqual(['北站社区', '南站社区'])
     expect(wrapper.findAll('.g')[0].classes()).toContain('on')
     expect(mockedList).toHaveBeenLastCalledWith(
-      { gridKey: '北站社区', lat: 22.65, lng: 114.0, radiusKm: 3 },
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
       1
     )
-    expect(mockedBuildingMap).toHaveBeenCalledWith(22.65, 114.0, 3)
+    expect(mockedBuildingMap).toHaveBeenCalledWith(22.7, 114.0, 3)
   })
 
-  it('picks nearest grid and clamps location when outside all grids', async () => {
+  it('locate button picks nearest grid and clamps when outside all grids', async () => {
     getTenantLocationMock.mockResolvedValue({ lat: 22.5, lng: 114.0 })
     const { wrapper } = await mountAt(PropertyList, '/')
+    await flushPromises()
+    await wrapper.find('.stub-locate').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.g')[0].classes()).toContain('on')
     expect(mockedList).toHaveBeenLastCalledWith(
@@ -135,13 +136,16 @@ describe('PropertyList 网格与地图联动', () => {
     )
   })
 
-  it('loads without geo params when location is denied', async () => {
+  it('loads with default grid geo params even when location is denied', async () => {
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
     expect(wrapper.find('.map-panel').exists()).toBe(true)
-    expect(wrapper.findAll('.g').filter((g) => g.classes().includes('on'))).toHaveLength(0)
-    expect(mockedList).toHaveBeenLastCalledWith({}, 1)
-    expect(mockedBuildingMap).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.g')[0].classes()).toContain('on')
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
+    expect(mockedBuildingMap).toHaveBeenCalledWith(22.7, 114.0, 3)
   })
 
   it('degrades to list-only when grid list fails', async () => {
@@ -167,7 +171,7 @@ describe('PropertyList 网格与地图联动', () => {
   })
 
   it('re-locates from the map locate button', async () => {
-    getTenantLocationMock.mockResolvedValueOnce(null).mockResolvedValueOnce({ lat: 22.3, lng: 113.95 })
+    getTenantLocationMock.mockResolvedValue({ lat: 22.3, lng: 113.95 })
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
     await wrapper.find('.stub-locate').trigger('click')
@@ -188,13 +192,12 @@ describe('PropertyList 网格与地图联动', () => {
   })
 
   it('selecting a building marker filters by buildingId and shows chip', async () => {
-    getTenantLocationMock.mockResolvedValue({ lat: 22.65, lng: 114.0 })
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
     await wrapper.find('.stub-select').trigger('click')
     await flushPromises()
     expect(mockedList).toHaveBeenLastCalledWith(
-      { gridKey: '北站社区', lat: 22.65, lng: 114.0, radiusKm: 3, buildingId: 11 },
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3, buildingId: 11 },
       1
     )
     const chip = wrapper.find('.building-chip')
@@ -205,27 +208,12 @@ describe('PropertyList 网格与地图联动', () => {
     await flushPromises()
     expect(wrapper.find('.building-chip').exists()).toBe(false)
     expect(mockedList).toHaveBeenLastCalledWith(
-      { gridKey: '北站社区', lat: 22.65, lng: 114.0, radiusKm: 3 },
-      1
-    )
-  })
-
-  it('clearing building selection keeps geo params', async () => {
-    getTenantLocationMock.mockResolvedValue({ lat: 22.65, lng: 114.0 })
-    const { wrapper } = await mountAt(PropertyList, '/')
-    await flushPromises()
-    await wrapper.find('.stub-select').trigger('click')
-    await flushPromises()
-    await wrapper.find('.stub-clear').trigger('click')
-    await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith(
-      { gridKey: '北站社区', lat: 22.65, lng: 114.0, radiusKm: 3 },
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
       1
     )
   })
 
   it('changing radius slider reloads with new radius', async () => {
-    getTenantLocationMock.mockResolvedValue({ lat: 22.65, lng: 114.0 })
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
     const slider = wrapper.find('input[type="range"]')
@@ -233,23 +221,22 @@ describe('PropertyList 网格与地图联动', () => {
     await slider.trigger('change')
     await flushPromises()
     expect(mockedList).toHaveBeenLastCalledWith(
-      { gridKey: '北站社区', lat: 22.65, lng: 114.0, radiusKm: 5 },
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 5 },
       1
     )
-    expect(mockedBuildingMap).toHaveBeenLastCalledWith(22.65, 114.0, 5)
+    expect(mockedBuildingMap).toHaveBeenLastCalledWith(22.7, 114.0, 5)
   })
 
-  it('shows distance tag on cards only when located', async () => {
+  it('shows distance tag on cards when property has distance', async () => {
     mockedList.mockResolvedValue(pageResult([propertyOf(1, '阳光公寓', 0.8)]))
-    getTenantLocationMock.mockResolvedValue({ lat: 22.65, lng: 114.0 })
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
     expect(wrapper.find('.dist-tag').exists()).toBe(true)
     expect(wrapper.find('.dist-tag').text()).toContain('距你 0.8km')
   })
 
-  it('hides distance tag when not located', async () => {
-    mockedList.mockResolvedValue(pageResult([propertyOf(1, '阳光公寓', 0.8)]))
+  it('hides distance tag when property has no distance', async () => {
+    mockedList.mockResolvedValue(pageResult([propertyOf(1, '阳光公寓')]))
     const { wrapper } = await mountAt(PropertyList, '/')
     await flushPromises()
     expect(wrapper.find('.dist-tag').exists()).toBe(false)
@@ -264,11 +251,17 @@ describe('PropertyList 筛选区扩展', () => {
     await layoutChips.find((c) => c.text() === '一室一厅')!.trigger('click')
     await layoutChips.find((c) => c.text() === '两室一厅')!.trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({ layouts: '一室一厅,两室一厅' }, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { layouts: '一室一厅,两室一厅', gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
 
     await layoutChips.find((c) => c.text() === '一室一厅')!.trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({ layouts: '两室一厅' }, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { layouts: '两室一厅', gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
   })
 
   it('elevator chips map to hasElevator param and 全部 resets', async () => {
@@ -277,15 +270,24 @@ describe('PropertyList 筛选区扩展', () => {
     const elevatorChips = wrapper.findAll('.elevator-row .chip')
     await elevatorChips.find((c) => c.text() === '有')!.trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({ hasElevator: true }, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { hasElevator: true, gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
 
     await elevatorChips.find((c) => c.text() === '无')!.trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({ hasElevator: false }, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { hasElevator: false, gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
 
     await elevatorChips.find((c) => c.text() === '全部')!.trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({}, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
   })
 
   it('floor range applies on 筛选 and clears back to full list', async () => {
@@ -296,13 +298,19 @@ describe('PropertyList 筛选区扩展', () => {
     await fields[1].setValue('10')
     await wrapper.find('.filter-btn').trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({ floorMin: 3, floorMax: 10 }, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { floorMin: 3, floorMax: 10, gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
 
     await fields[0].setValue('')
     await fields[1].setValue('')
     await wrapper.find('.filter-btn').trigger('click')
     await flushPromises()
-    expect(mockedList).toHaveBeenLastCalledWith({}, 1)
+    expect(mockedList).toHaveBeenLastCalledWith(
+      { gridKey: '北站社区', lat: 22.7, lng: 114.0, radiusKm: 3 },
+      1
+    )
   })
 
   it('combines layout, elevator and floor filters together', async () => {
@@ -317,7 +325,16 @@ describe('PropertyList 筛选区扩展', () => {
     await wrapper.find('.filter-btn').trigger('click')
     await flushPromises()
     expect(mockedList).toHaveBeenLastCalledWith(
-      { layouts: '单间', hasElevator: false, floorMin: 2, floorMax: 6 },
+      {
+        layouts: '单间',
+        hasElevator: false,
+        floorMin: 2,
+        floorMax: 6,
+        gridKey: '北站社区',
+        lat: 22.7,
+        lng: 114.0,
+        radiusKm: 3
+      },
       1
     )
   })

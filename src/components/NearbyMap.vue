@@ -15,7 +15,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [buildingId: number]
-  clear: []
   locate: []
   searchSelect: [point: LocationPoint]
 }>()
@@ -169,9 +168,7 @@ function syncMarkers() {
         zIndex: 105
       })
       marker.on('click', () => {
-        if (props.selectedBuildingId === building.id) {
-          emit('clear')
-        } else {
+        if (props.selectedBuildingId !== building.id) {
           emit('select', building.id)
         }
       })
@@ -227,7 +224,6 @@ async function initMap() {
       return
     }
     map = new AMapInstance.Map(containerRef.value, { zoom: 14, viewMode: '2D' })
-    map.on('click', () => emit('clear'))
     placeSearchPromise = loadPlaceSearch(AMapInstance)
     applyGridLimit()
     syncCenter()

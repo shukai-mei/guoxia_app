@@ -276,10 +276,6 @@ function onMarkerSelect(buildingId: number) {
   reload()
 }
 
-function onMarkerClear() {
-  clearBuildingFilter()
-}
-
 function clearBuildingFilter() {
   selectedBuildingId.value = null
   selectedBuildingName.value = ''
@@ -311,19 +307,9 @@ onMounted(async () => {
   } catch {
     grids.value = []
   }
-  const point = await getTenantLocation()
-  if (point && grids.value.length > 0) {
-    const containing = grids.value.find((g) => containsGrid(g, point.lat, point.lng))
-    if (containing) {
-      selectedGrid.value = containing
-      pin.value = point
-    } else {
-      const nearest = nearestGrid(grids.value, point.lat, point.lng)
-      if (nearest) {
-        selectedGrid.value = nearest
-        pin.value = clampToGrid(nearest, point.lat, point.lng)
-      }
-    }
+  if (grids.value.length > 0) {
+    selectedGrid.value = grids.value[0]
+    pin.value = { lat: grids.value[0].centerLat, lng: grids.value[0].centerLng }
   }
   refreshMapData()
   initReady.value = true
@@ -359,7 +345,6 @@ function openDetail(property: Property) {
           :grid="selectedGrid"
           :selected-building-id="selectedBuildingId"
           @select="onMarkerSelect"
-          @clear="onMarkerClear"
           @locate="onLocate"
           @search-select="applyLocatedPoint"
         />

@@ -223,7 +223,7 @@ describe('NearbyMap', () => {
     wrapper.unmount()
   })
 
-  it('emits select on marker click and clear when re-clicking selected', async () => {
+  it('emits select on marker click and ignores re-click on the selected building', async () => {
     const wrapper = mountMap({
       grid: GRID,
       buildings: [building({ id: 7, name: '点击楼栋' })]
@@ -238,7 +238,8 @@ describe('NearbyMap', () => {
     await wrapper.setProps({ selectedBuildingId: 7 })
     await flushPromises()
     marker?.handlers.click()
-    expect(wrapper.emitted('clear')).toHaveLength(1)
+    expect(wrapper.emitted('select')).toEqual([[7]])
+    expect(wrapper.emitted('clear')).toBeUndefined()
     wrapper.unmount()
   })
 
