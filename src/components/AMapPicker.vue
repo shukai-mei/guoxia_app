@@ -13,10 +13,33 @@ const emit = defineEmits<{
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const loadFailed = ref(false)
+const keyword = ref('')
+const results = ref<Array<{ name: string; address: string; lng: number; lat: number }>>([])
+const searching = ref(false)
+const searchFailed = ref(false)
+const searched = ref(false)
 
 let AMapInstance: any = null
 let map: any = null
 let marker: any = null
+let placeSearch: any = null
+let placeSearchReady: Promise<void> | null = null
+
+function initPlaceSearch() {
+  if (placeSearchReady) {
+    return
+  }
+  placeSearchReady = new Promise<void>((resolve) => {
+    if (!AMapInstance || typeof AMapInstance.plugin !== 'function') {
+      resolve()
+      return
+    }
+    AMapInstance.plugin(['AMap.PlaceSearch'], () => {
+      placeSearch = new AMapInstance.PlaceSearch({ city: '深圳市', pageSize: 10 })
+      resolve()
+    })
+  })
+}
 
 function placeMarker(point: LocationPoint, zoomTo: boolean) {
   const position = [point.lng, point.lat]
@@ -53,6 +76,49 @@ function clearPoint() {
   emit('update:modelValue', null)
 }
 
+async function runSearch() {
+  const kw = keyword.value.trim()
+  if (!kw || searching.value) {
+    return
+  }
+  searching.value = true
+  searchFailed.value = false
+  await placeSearchReady
+  if (!placeSearch || typeof placeSearch.search !== 'function') {
+    searching.value = false
+    searchFailed.value = true
+    return
+  }
+  placeSearch.search(kw, (status: string, result: any) => {
+    searching.value = false
+    if (status === 'complete' && result?.poiList?.pois?.length) {
+      searched.value = true
+      results.value = result.poiList.pois.map((poi: any) => ({
+        name: poi.name,
+        address: poi.address || '',
+        lng: poi.location.lng,
+        lat: poi.location.lat
+      }))
+    } else if (status === 'no_data') {
+      searched.value = true
+      results.value = []
+    } else {
+      searched.value = false
+      results.value = []
+      searchFailed.value = true
+    }
+  })
+}
+
+function selectResult(item: { name: string; address: string; lng: number; lat: number }) {
+  setPoint(item.lng, item.lat)
+  if (map) {
+    map.setZoomAndCenter(15, [item.lng, item.lat])
+  }
+  results.value = []
+  searched.value = false
+}
+
 async function initMap() {
   if (!containerRef.value || map) {
     return
@@ -67,6 +133,7 @@ async function initMap() {
     map.on('click', (event: { lnglat: { getLng: () => number; getLat: () => number } }) => {
       setPoint(event.lnglat.getLng(), event.lnglat.getLat())
     })
+    initPlaceSearch()
     if (props.modelValue) {
       placeMarker(props.modelValue, true)
     }
@@ -100,11 +167,45 @@ onBeforeUnmount(() => {
     map = null
   }
   marker = null
+  placeSearch = null
+  placeSearchReady = null
 })
 </script>
 
 <template>
   <div class="amap-picker">
+    <div class="picker-search">
+      <input
+        v-model="keyword"
+        class="picker-search-input"
+        type="text"
+        placeholder="搜索地址选点（深圳市）"
+        @keyup.enter="runSearch"
+      />
+      <button
+        type="button"
+        class="picker-search-btn"
+        :disabled="searching"
+        @click="runSearch"
+      >
+        检索
+      </button>
+    </div>
+    <div v-if="results.length" class="picker-results">
+      <button
+        v-for="(item, index) in results"
+        :key="index"
+        type="button"
+        class="picker-result"
+        @click="selectResult(item)"
+      >
+        <span class="picker-result-name">{{ item.name }}</span>
+        <span class="picker-result-addr">{{ item.address }}</span>
+      </button>
+    </div>
+    <div v-else-if="searching" class="picker-search-hint">检索中…</div>
+    <div v-else-if="searchFailed" class="picker-search-hint">检索失败，请重试</div>
+    <div v-else-if="searched" class="picker-search-hint">未找到相关地址</div>
     <div ref="containerRef" class="picker-canvas"></div>
     <button
       v-if="modelValue && !loadFailed"
@@ -130,6 +231,104 @@ onBeforeUnmount(() => {
   background: #edf1ef;
 }
 
+.picker-search {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.picker-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--main);
+  outline: none;
+}
+
+.picker-search-btn {
+  height: 28px;
+  border: none;
+  border-radius: 14px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.picker-search-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.picker-results {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 42px;
+  z-index: 6;
+  max-height: 132px;
+  overflow-y: auto;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.picker-result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: #fff;
+  padding: 7px 12px;
+  cursor: pointer;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.picker-result:last-child {
+  border-bottom: none;
+}
+
+.picker-result-name {
+  display: block;
+  font-size: 12px;
+  color: var(--main);
+  line-height: 1.4;
+}
+
+.picker-result-addr {
+  display: block;
+  font-size: 10px;
+  color: var(--sub);
+  line-height: 1.4;
+  margin-top: 1px;
+}
+
+.picker-search-hint {
+  position: absolute;
+  left: 8px;
+  top: 42px;
+  z-index: 6;
+  background: #fff;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--sub);
+  padding: 6px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
 .picker-canvas {
   height: 200px;
 }
@@ -137,7 +336,7 @@ onBeforeUnmount(() => {
 .picker-clear {
   position: absolute;
   right: 8px;
-  top: 8px;
+  top: 44px;
   z-index: 6;
   background: #fff;
   border: 0.5px solid var(--line);
